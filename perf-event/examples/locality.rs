@@ -3,11 +3,12 @@
 This example measures L1 data cache hit rate and prefetch counts while
 accessing a 40MB array linearly, and then randomly.
 
-One surprising finding is that, even though the loop accessing the
-array is extremely simple, a `dev` build performs seven times as many
-reads as a `release` build. Furthermore, in a `dev` build, the L1 data
-cache still manages to achieve an 85% hit rate even under the random
-access pattern, which should be completely uncacheable.
+Building with `--release` makes a big difference to this example. Even
+though the loop accessing the array is extremely simple, a `dev` build
+performs seven times as many reads as a `release` build. Furthermore,
+in a `dev` build, the L1 data cache still manages to achieve an 85%
+hit rate even under the random access pattern, which should be
+completely uncacheable.
 
 This suggests that the machine code for a `dev` build generates a lot
 of extraneous memory traffic, but the cache is able to cover for most
@@ -23,6 +24,8 @@ cache behavior.
     random: hits / reads:    11500 / 10009804   0.11%, prefetched      149
 
 */
+
+use std::borrow::Cow;
 
 fn main() {
     use std::hint::black_box;
@@ -85,7 +88,17 @@ fn measure(label: &str, task: impl FnOnce()) {
     use perf_event::events::{Cache, CacheOp, CacheResult, WhichCache};
     use perf_event::{Builder, Group};
 
-    let mut group = Group::new().expect("creating group is ok");
+    let mut group = match Group::new() {
+        Ok(group) => group,
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            panic!("Permission to create counter group denied.\n\
+                    Consider setting `/proc/sys/kernel/perf_event_paranoid` to 2.\n\
+                    See `man perf_event_open` for details.");
+        }
+        Err(other) => {
+            panic!("Failed to create group: {}", other);
+        }
+    };
     let read_counter = Builder::new()
         .group(&mut group)
         .kind(Cache {
@@ -111,8 +124,7 @@ fn measure(label: &str, task: impl FnOnce()) {
             operation: CacheOp::PREFETCH,
             result: CacheResult::ACCESS,
         })
-        .build()
-        .expect("building prefetch_counter is ok");
+        .build();
 
     group.enable().expect("enabling group is ok");
     task();
@@ -122,7 +134,10 @@ fn measure(label: &str, task: impl FnOnce()) {
     let reads = counts[&read_counter];
     let read_misses = counts[&read_miss_counter];
     let read_hits = reads - read_misses;
-    let prefetches = counts[&prefetch_counter];
+    let prefetches = match prefetch_counter {
+        Ok(ref p) => Cow::Owned(counts[p].to_string()),
+        Err(_) => Cow::Borrowed("(prefetch count not available)"),
+    };
 
     println!(
         "{label}: hits / reads: {read_hits:8} / {reads:8} {:6.2}%, \
