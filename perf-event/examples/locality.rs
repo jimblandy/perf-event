@@ -125,7 +125,6 @@ fn measure(label: &str, task: impl FnOnce()) {
             result: CacheResult::ACCESS,
         })
         .build();
-
     group.enable().expect("enabling group is ok");
     task();
     group.disable().expect("disabling group is ok");
@@ -135,13 +134,13 @@ fn measure(label: &str, task: impl FnOnce()) {
     let read_misses = counts[&read_miss_counter];
     let read_hits = reads - read_misses;
     let prefetches = match prefetch_counter {
-        Ok(ref p) => Cow::Owned(counts[p].to_string()),
+        Ok(ref p) => Cow::Owned(format!("prefetched {:8}", counts[p])),
         Err(_) => Cow::Borrowed("(prefetch count not available)"),
     };
 
     println!(
         "{label}: hits / reads: {read_hits:8} / {reads:8} {:6.2}%, \
-         prefetched {prefetches:8}",
+         {prefetches}",
         (read_hits as f64 / reads as f64) * 100.0,
     );
 
