@@ -91,9 +91,11 @@ fn measure(label: &str, task: impl FnOnce()) {
     let mut group = match Group::new() {
         Ok(group) => group,
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            panic!("Permission to create counter group denied.\n\
+            panic!(
+                "Permission to create counter group denied.\n\
                     Consider setting `/proc/sys/kernel/perf_event_paranoid` to 2.\n\
-                    See `man perf_event_open` for details.");
+                    See `man perf_event_open` for details."
+            );
         }
         Err(other) => {
             panic!("Failed to create group: {}", other);
