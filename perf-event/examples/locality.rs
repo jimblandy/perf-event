@@ -16,12 +16,34 @@ of it. This would seem to render `dev` builds unsuitable for assessing
 cache behavior.
 
     $ cargo run --quiet --example locality
-    linear: hits / reads: 68791796 / 70043629  98.21%, prefetched  1250129
-    random: hits / reads: 60639316 / 70642773  85.84%, prefetched       84
+    linear: misses / reads:  1250980 / 70029911   1.79%, prefetched  1248176
+    random: misses / reads: 10000728 / 70484423  14.19%, prefetched       91
+    $ cargo run --quiet --example locality --release
+    linear: misses / reads:  1250438 / 10000556  12.50%, prefetched  1247725
+    random: misses / reads:  9998695 / 10004597  99.94%, prefetched       73
+
+A caveat: this example uses Linux's generic counters for L1 data cache
+accesses and misses, but what those counters mean, exactly, depends on
+which of the CPU's performance-counting registers the kernel maps them
+to, and what exactly those registers mean. The registers are usually
+defined in terms of microarchitectural details, so they vary from one
+processor to the next, even within the same architecture.
+
+For example, on an Intel Core Ultra 7 258V, you might see results like
+this:
 
     $ cargo run --quiet --example locality --release
-    linear: hits / reads:  8750124 / 10000528  87.50%, prefetched  1249700
-    random: hits / reads:    11500 / 10009804   0.11%, prefetched      149
+    linear: misses / reads:     3643 / 10000041   0.04%, (prefetch count not available)
+    random: misses / reads: 14466413 / 10001105 144.65%, (prefetch count not available)
+
+On this chip, the kernel maps the counters that this example requests
+to processor registers that aren't counting quite the same thing,
+leading to more misses than reads.
+
+This is not very useful behavior, but this crate's goal is simply to
+provide safe, efficient access to the kernel's facilities, and
+accurately relay the results they report to you. Providing useful,
+portable behavior would be the job of a higher-level crate.
 
 */
 
@@ -134,16 +156,15 @@ fn measure(label: &str, task: impl FnOnce()) {
     let counts = group.read().expect("reading group is ok");
     let reads = counts[&read_counter];
     let read_misses = counts[&read_miss_counter];
-    let read_hits = reads - read_misses;
     let prefetches = match prefetch_counter {
         Ok(ref p) => Cow::Owned(format!("prefetched {:8}", counts[p])),
         Err(_) => Cow::Borrowed("(prefetch count not available)"),
     };
 
     println!(
-        "{label}: hits / reads: {read_hits:8} / {reads:8} {:6.2}%, \
+        "{label}: misses / reads: {read_misses:8} / {reads:8} {:6.2}%, \
          {prefetches}",
-        (read_hits as f64 / reads as f64) * 100.0,
+        (read_misses as f64 / reads as f64) * 100.0,
     );
 
     if counts.time_enabled() != counts.time_running() {
